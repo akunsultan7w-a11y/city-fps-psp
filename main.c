@@ -4,6 +4,7 @@
 #include <pspctrl.h>
 #include <stdint.h>
 #include <math.h>
+#include "hand_idle.h"
 
 PSP_MODULE_INFO("CityFPSPSP", 0, 1, 0);
 PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
@@ -12,25 +13,26 @@ PSP_MAIN_THREAD_ATTR(THREAD_ATTR_USER | THREAD_ATTR_VFPU);
 #define H 272
 #define STRIDE 512
 
-static uint16_t screen[STRIDE * H] __attribute__((aligned(16)));
+static uint16_t screen[STRIDE * H]
+__attribute__((aligned(16)));
 
 static int world[16][16] = {
-    {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
-    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
-    {1,0,1,1,0,0,0,1,1,1,0,0,1,0,0,1},
-    {1,0,1,0,0,0,0,0,0,1,0,0,1,0,0,1},
-    {1,0,1,0,0,1,1,0,0,1,0,0,1,0,0,1},
-    {1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1},
-    {1,0,1,1,0,1,0,1,1,1,0,1,1,0,0,1},
-    {1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1},
-    {1,0,1,1,1,0,1,1,0,1,1,0,1,0,0,1},
-    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
-    {1,0,1,0,1,1,0,1,1,0,1,1,0,1,0,1},
-    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
-    {1,0,1,1,0,1,1,0,1,1,0,1,1,0,0,1},
-    {1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
-    {1,0,0,1,1,0,0,1,1,0,0,1,1,0,0,1},
-    {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}
+{1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
+{1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+{1,0,1,1,0,0,0,1,1,1,0,0,1,0,0,1},
+{1,0,1,0,0,0,0,0,0,1,0,0,1,0,0,1},
+{1,0,1,0,0,1,1,0,0,1,0,0,1,0,0,1},
+{1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1},
+{1,0,1,1,0,1,0,1,1,1,0,1,1,0,0,1},
+{1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1},
+{1,0,1,1,1,0,1,1,0,1,1,0,1,0,0,1},
+{1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+{1,0,1,0,1,1,0,1,1,0,1,1,0,1,0,1},
+{1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+{1,0,1,1,0,1,1,0,1,1,0,1,1,0,0,1},
+{1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1},
+{1,0,0,1,1,0,0,1,1,0,0,1,1,0,0,1},
+{1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}
 };
 
 static float px = 3.5f;
@@ -47,7 +49,8 @@ static uint16_t rgb(int r, int g, int b) {
            (b >> 3);
 }
 
-static void rect(int x, int y, int w, int h, uint16_t color) {
+static void rect(int x, int y, int w, int h,
+                 uint16_t color) {
     if (x < 0) { w += x; x = 0; }
     if (y < 0) { h += y; y = 0; }
     if (x + w > W) w = W - x;
@@ -55,7 +58,7 @@ static void rect(int x, int y, int w, int h, uint16_t color) {
 
     for (int j = 0; j < h; j++) {
         for (int i = 0; i < w; i++) {
-            screen[(y + j) * STRIDE + x + i] = color;
+            screen[(y+j)*STRIDE+x+i] = color;
         }
     }
 }
@@ -64,10 +67,40 @@ static int blocked(float x, float y) {
     int mx = (int)x;
     int my = (int)y;
 
-    if (mx < 0 || mx >= 16 || my < 0 || my >= 16)
+    if (mx < 0 || mx >= 16 ||
+        my < 0 || my >= 16)
         return 1;
 
     return world[my][mx] != 0;
+}
+
+/* Draw PNG hand and pistol */
+static void draw_hand_idle(int x, int y) {
+    for (int py = 0; py < HAND_IDLE_HEIGHT; py++) {
+        for (int px = 0; px < HAND_IDLE_W; px++) {
+            int pos = py * HAND_IDLE_W + px;
+
+            int visible =
+                (hand_idle_alpha[pos / 8] >> (pos % 8)) & 1;
+
+            if (!visible) continue;
+
+            int packed = hand_idle_pixels[pos / 2];
+
+            int index = (pos & 1)
+                ? (packed >> 4)
+                : (packed & 15);
+
+            int sx = x + px;
+            int sy = y + py;
+
+            if (sx >= 0 && sx < W &&
+                sy >= 0 && sy < H) {
+                screen[sy * STRIDE + sx] =
+                    hand_idle_palette[index];
+            }
+        }
+    }
 }
 
 static void render(void) {
@@ -133,12 +166,9 @@ static void render(void) {
             }
         }
 
-        float distance;
-
-        if (side == 0)
-            distance = sideX - deltaX;
-        else
-            distance = sideY - deltaY;
+        float distance = (side == 0)
+            ? sideX - deltaX
+            : sideY - deltaY;
 
         if (distance < 0.1f) distance = 0.1f;
 
@@ -152,7 +182,6 @@ static void render(void) {
         int shade = (int)(180.0f / (1.0f + distance * 0.25f));
 
         if (side == 1) shade = shade * 3 / 4;
-
         if (shade > 180) shade = 180;
         if (shade < 25) shade = 25;
 
@@ -163,12 +192,10 @@ static void render(void) {
         }
     }
 
-    /* Pistol HUD */
-    rect(192, 220, 96, 52, rgb(25, 25, 25));
-    rect(218, 190, 44, 45, rgb(40, 40, 40));
-    rect(226, 176, 28, 35, rgb(80, 80, 80));
-    rect(232, 165, 16, 28, rgb(110, 110, 110));
+    /* PNG pistol and hands */
+    draw_hand_idle(120, 137);
 
+    /* Shooting flash */
     if (flash > 0) {
         rect(220, 125, 40, 40, rgb(255, 210, 80));
         flash--;
@@ -195,13 +222,23 @@ int main(void) {
         float move = 0.0f;
         float turn = 0.0f;
 
-        if (pad.Buttons & PSP_CTRL_UP) move = 0.06f;
-        if (pad.Buttons & PSP_CTRL_DOWN) move = -0.06f;
-        if (pad.Buttons & PSP_CTRL_LEFT) turn = -0.045f;
-        if (pad.Buttons & PSP_CTRL_RIGHT) turn = 0.045f;
+        if (pad.Buttons & PSP_CTRL_UP)
+            move = 0.06f;
 
-        if (pad.Lx < 100) turn = -0.045f;
-        if (pad.Lx > 155) turn = 0.045f;
+        if (pad.Buttons & PSP_CTRL_DOWN)
+            move = -0.06f;
+
+        if (pad.Buttons & PSP_CTRL_LEFT)
+            turn = -0.045f;
+
+        if (pad.Buttons & PSP_CTRL_RIGHT)
+            turn = 0.045f;
+
+        if (pad.Lx < 100)
+            turn = -0.045f;
+
+        if (pad.Lx > 155)
+            turn = 0.045f;
 
         angle += turn;
 
@@ -219,14 +256,14 @@ int main(void) {
         }
 
         if (pad.Buttons & PSP_CTRL_CIRCLE) {
-            if (reloadTime == 0) {
+            if (reloadTime == 0)
                 reloadTime = 30;
-            }
         }
 
         if (reloadTime > 0) {
             reloadTime--;
-            if (reloadTime == 1) ammo = 12;
+            if (reloadTime == 1)
+                ammo = 12;
         }
 
         render();
