@@ -13,4 +13,5 @@ PSP_EBOOT_TITLE = City FPS PSP
 
 BUILD_PRX = 1
 
+PSPSDK = /usr/local/pspdev/psp/sdk
 include $(PSPSDK)/lib/build.mak
